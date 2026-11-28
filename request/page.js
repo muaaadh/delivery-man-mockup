@@ -1763,6 +1763,8 @@
     profile = found;
     me = found ? { name: found.name || '', phone: found.phone, email: found.email || '', notify: found.notify || 'whatsapp' } : null;
     savedAddresses = found ? (found.addresses || []).filter(a => a && a.id && trim(a.address)) : [];
+    // The live service's order form opens without the office's orders (29/11/2026): this customer's own are read now.
+    if (found && MDM.remote && MDM.remote.ordersOf) await MDM.remote.ordersOf(found.phone).catch(() => 0);
     reorderChoices = found ? await loadReorderChoices() : [];
     recentBoats = found ? await loadRecentBoats() : [];
     if (my !== lookupSeq) return;
