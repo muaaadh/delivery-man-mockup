@@ -496,7 +496,12 @@
     const formDialog = (MDM.admin.kit || {}).formDialog;
     if (!formDialog) return;
     const blank = () => ({ name: '', details: '', qty: 1, instructions: '' });
-    const rows = ((o.details || {}).items || []).map(it => Object.assign({}, it));
+    // An order whose items were only typed as one line (older orders, a list from a call) starts from that line, an item per comma,
+    // so saving keeps them (30/11/2026: it started empty and saving replaced the driver's list). "Name ×2 (note)" is read back.
+    const shopPkg = (o.packages || []).find(k => k.shop);
+    const typed = String((shopPkg && shopPkg.shop.list) || (o.details || {}).list || '');
+    const fromText = s => { const m = /^(.*?)\s*×\s*(\d+)\s*(?:\((.*)\))?$/.exec(s); return m ? { name: m[1].trim(), details: '', qty: Number(m[2]) || 1, instructions: (m[3] || '').trim() } : { name: s, details: '', qty: 1, instructions: '' }; };
+    const rows = ((o.details || {}).items || []).length ? o.details.items.map(it => Object.assign({}, it)) : typed.split(/,|\n/).map(x => x.trim()).filter(Boolean).map(fromText);
     if (!rows.length) rows.push(blank());
     const list = el('div', { class: 'items-edit', 'data-testid': 'items-edit-list' });
     const box = (value, attrs, key, it) => el('input', Object.assign({ class: 'input', type: 'text', value: value == null ? '' : String(value), on: { input: e => { it[key] = e.target.value; } } }, attrs));

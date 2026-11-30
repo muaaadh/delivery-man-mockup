@@ -812,12 +812,14 @@
           .concat(accounts.filter(a => likely.indexOf(a) < 0).map(a => ({ value: a.id, label: label(a) })));
         const pick = select('accountId', options[0].value, options, { 'data-testid': 'link-account' });
         const email = String(r.email || '').trim().toLowerCase();
-        const useEmail = checkbox('useEmail', false, 'Sign in with ' + email, 'Instead of the email on the account');
+        // The request's email becomes the account's sign-in only when ticked, also for an account with none (30/11/2026): anyone can send a
+        // request with a business's number, so the office confirms with the business first.
+        const useEmail = checkbox('useEmail', false, 'Let ' + email + ' sign in to this account', 'Only once the business has confirmed this email is theirs');
         const emailNote = el('p', { class: 'muted small', 'data-testid': 'link-email-note' });
         const showEmail = () => {
           const a = accounts.find(x => x.id === pick.value) || {}, cur = String(a.email || '').trim().toLowerCase();
-          useEmail.hidden = !a.id || !email || !cur || cur === email;
-          emailNote.textContent = !a.id || !email ? '' : !cur ? 'The account has no email: it will sign in with ' + email + '.' : cur === email ? 'The account already signs in with ' + email + '.' : 'The account signs in with ' + cur + '.';
+          useEmail.hidden = !a.id || !email || cur === email;
+          emailNote.textContent = !a.id || !email ? '' : !cur ? 'The account has no email, so nobody can sign in to it yet.' : cur === email ? 'The account already signs in with ' + email + '.' : 'The account signs in with ' + cur + '.';
         };
         pick.addEventListener('change', showEmail); showEmail();
         let wantsNew = false;

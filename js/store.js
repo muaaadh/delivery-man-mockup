@@ -2813,8 +2813,9 @@
   // linkBusinessRequest(requestId, accountId, { useEmail, by }): a request from a business that already has an account (client,
   // 25/11/2026: linking left the request's sample photos and collection address behind). The request is approved onto that account,
   // which keeps its orders, rates, invoices and sign-in, and takes the request's package photos and, when it is new to the account,
-  // its collection address. The request's email becomes the account's when the account has none, or with useEmail (the business then
-  // signs in with it).
+  // its collection address. The request's email becomes the account's only with useEmail: it is then the account's sign-in, and a
+  // request can be sent by anyone with any number and email, so the office ticks it once the business has confirmed the email is
+  // theirs (30/11/2026; it was taken by itself when the account had none).
   function linkBusinessRequest(requestId, accountId, p) {
     p = p || {};
     const req = readCol('business_requests').find(r => r.id === requestId); if (!req) throw new StoreError('not_found', 'Request not found');
@@ -2831,7 +2832,7 @@
       contactName: req.contactName || acc.contactName || '', contactPhone: req.phone || acc.phone || '', preferredTime: '', isDefault: !points.length });
     const patch = { packagePhotos: photos, packagePhotoId: acc.packagePhotoId || (photos[0] ? photos[0].fileId : null), collectionPoints: points };
     const email = low(req.email);
-    if (email && email !== low(acc.email) && (!acc.email || p.useEmail)) patch.email = email;
+    if (email && p.useEmail && email !== low(acc.email)) patch.email = email;
     if (!acc.landline && req.landline && req.landline !== acc.phone) patch.landline = req.landline;
     if (!acc.pickupAddress && addr) patch.pickupAddress = addr;
     const saved = update('business_accounts', accountId, patch);
