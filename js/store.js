@@ -983,7 +983,10 @@
     const o = orderOrThrow(orderId);
     // A business order stays a business order when it is paid (method 'invoice'); how the money came is kept beside it.
     const account = o.payment.method === 'invoice';
-    o.payment = Object.assign({}, o.payment, { status: 'paid', method: account ? 'invoice' : p.method || o.payment.method, verifiedAt: now(), verifiedBy: p.by || 'admin', paidAt: now(), note: p.note || '', paidAmount: o.payment.paidAmount != null ? o.payment.paidAmount : o.totals.total, invoiceNo: o.payment.invoiceNo || invoiceNo(o) }, account && p.method ? { paidVia: p.method } : {});
+    o.payment = Object.assign({}, o.payment, { status: 'paid', method: account ? 'invoice' : p.method || o.payment.method, verifiedAt: now(), verifiedBy: p.by || 'admin', paidAt: now(), note: p.note || '', paidAmount: o.payment.paidAmount != null ? o.payment.paidAmount : o.totals.total, invoiceNo: o.payment.invoiceNo || invoiceNo(o) }, account && p.method ? { paidVia: p.method } : {},
+      // "Paid from" as a customer chooses it with the slip (client, 30/11/2026: one format for both): a bank id of settings.banks, or
+      // 'other'. Cash has none (a bank left from a slip that was rejected goes).
+      p.method === 'cash' ? { bank: '' } : p.bank ? { bank: String(p.bank) } : {});
     pushEvent(o, makeEvent('payment_verified', 'Payment received' + (p.note ? ' (' + p.note + ')' : ''), p.by, 'public'));
     return save(o);
   }
@@ -1161,6 +1164,33 @@
       }
     }
     pushEvent(o, makeEvent('modified', 'Order details updated: ' + changes.map(x => x.field.replace(/\./g, ' ')).join(', '), by, 'internal'));
+    return save(o);
+  }
+
+  // editShopItems(orderId, items, { by }): the office changes what to buy on a Shop & Deliver order after it was placed (client,
+  // 30/11/2026: "how to edit the quantity of the shopping item, or add items after the order is created"). items: [{ name, details,
+  // qty, instructions, photoId }] in the order to buy them. The shop's one-line list, which the driver reads as "Shopping list", is
+  // written again from them as the order form writes it. Kept in the change history; the driver on the job is told.
+  MDM.shopItemsText = items => (items || []).filter(it => it && String(it.name || '').trim())
+    .map(it => String(it.name).trim() + (String(it.details || '').trim() ? ' ' + String(it.details).trim() : '') + ' ×' + Math.max(1, Math.round(Number(it.qty) || 1))
+      + (String(it.instructions || '').trim() ? ' (' + String(it.instructions).trim() + ')' : '')).join(', ');
+  function editShopItems(orderId, items, p) {
+    p = p || {};
+    const o = orderOrThrow(orderId);
+    if (o.service !== 'shop') throw new StoreError('validation', o.code + ' is not a Shop & Deliver order');
+    if (['delivered', 'cancelled', 'returned'].indexOf(o.status) >= 0) throw new StoreError('transition', o.code + ' is ' + MDM.STATUS[o.status].label.toLowerCase() + ': its items cannot change');
+    const text = (v, n) => String(v == null ? '' : v).trim().slice(0, n || 200);
+    const list = (Array.isArray(items) ? items : []).filter(it => it && text(it.name)).slice(0, 40).map(it => Object.assign({ name: text(it.name), details: text(it.details),
+      qty: Math.max(1, Math.min(999, Math.round(Number(it.qty) || 1))), instructions: text(it.instructions, 300) }, it.photoId ? { photoId: String(it.photoId) } : {}));
+    if (!list.length) throw new StoreError('validation', 'Keep at least one item to buy');
+    const before = MDM.shopItemsText((o.details || {}).items), after = MDM.shopItemsText(list);
+    if (before === after && JSON.stringify(((o.details || {}).items || []).map(it => it.photoId || null)) === JSON.stringify(list.map(it => it.photoId || null))) return o;
+    const by = p.by || 'admin';
+    o.details = Object.assign({}, o.details, { items: list });
+    o.packages = (o.packages || []).map(k => (k.shop ? Object.assign({}, k, { shop: Object.assign({}, k.shop, { list: after }) }) : k));
+    o.changes = (o.changes || []).concat([{ at: now(), by, field: 'details.items', from: before, to: after }]);
+    pushEvent(o, makeEvent('modified', 'Items to buy changed: ' + after, by, 'internal'));
+    if (o.driverId) notifyStaff(o, 'driver', 'Shopping list changed', after);
     return save(o);
   }
 
@@ -2914,7 +2944,7 @@
     reset: P(reset), exportJSON: P(exportJSON), importJSON: P(importJSON),
     _boot: boot, get _tabId() { return getTabId(); },
     audit: P(audit), transition: P(transition), addEvent: P(addEvent), addNote: P(addNote),
-    createOrder: P(createOrder), modifyOrder: P(modifyOrder), addAdjustment: P(addAdjustment), confirmPrice: P(confirmPrice), updatePackages: P(updatePackages),
+    createOrder: P(createOrder), modifyOrder: P(modifyOrder), editShopItems: P(editShopItems), addAdjustment: P(addAdjustment), confirmPrice: P(confirmPrice), updatePackages: P(updatePackages),
     addPackage: P(addPackage), addReceipt: P(addReceipt), markInvoicePaid: P(markInvoicePaid), submitInvoicePayment: P(submitInvoicePayment), rejectInvoicePayment: P(rejectInvoicePayment),
     editPackage: P(editPackage), removePackage: P(removePackage),
     addBusinessPackage: P(addBusinessPackage), removeBusinessPackage: P(removeBusinessPackage),

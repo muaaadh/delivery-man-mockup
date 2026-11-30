@@ -316,3 +316,17 @@ body.page-admin .kpi-row--overview .kpi__value { font-size: 30px; }
   body.page-admin .drawer .stops .stop__aside { max-width: 90px; }
   body.page-admin.has-drawer .toasts { left: 50%; bottom: auto; top: 12px; }
 }
+
+/* Mark as paid: "Paid from" is the payment page's banks, another bank or cash (30/11/2026); six choices wrap in rows of three. */
+.dialog [data-field="paidFrom"] .segmented { flex-wrap: wrap; }
+.dialog [data-field="paidFrom"] .segmented > .segmented__option { flex: 1 1 30%; }
+/* Items to buy on a Shop & Deliver order (30/11/2026): number, item, quantity, Remove; details and the note under them. */
+.items-edit { display: grid; gap: 12px; }
+.items-edit__row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 76px auto; grid-template-areas: "num name qty remove" ". details note note"; gap: 6px 8px; align-items: center; }
+.items-edit__num { grid-area: num; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.items-edit__name { grid-area: name; }
+.items-edit__qty { grid-area: qty; }
+.items-edit__remove { grid-area: remove; }
+.items-edit__details { grid-area: details; }
+.items-edit__note { grid-area: note; }
+@media (max-width: 560px) { .items-edit__row { grid-template-columns: 24px minmax(0, 1fr) 64px; grid-template-areas: "num name qty" ". details details" ". note note" ". remove remove"; } .items-edit__remove { justify-self: start; } }

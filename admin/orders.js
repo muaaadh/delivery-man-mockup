@@ -484,8 +484,48 @@
     const storeItems = o.items && o.items.length ? el('div', { class: 'list' }, o.items.map(i => el('div', { class: 'list__item' }, el('div', { class: 'list__main' }, el('div', { class: 'list__title' }, i.qty + ' × ' + i.name)), el('div', { class: 'list__aside mono' }, money(i.total))))) : null;
     if (!rows.filter(Boolean).length && !shopItems && !storeItems) return null;
     const edit = o.requestType === 'postal' && open(o) ? el('div', { class: 'row row--wrap' }, smallBtn('Edit collection details', 'drawer-edit-postal', () => editPostal(o), 'btn--secondary'))
-      : o.requestType === 'boat_collect' && open(o) ? el('div', { class: 'row row--wrap' }, smallBtn('Edit boat details', 'drawer-edit-boat', () => editBoat(o), 'btn--secondary')) : null;
+      : o.requestType === 'boat_collect' && open(o) ? el('div', { class: 'row row--wrap' }, smallBtn('Edit boat details', 'drawer-edit-boat', () => editBoat(o), 'btn--secondary'))
+      : o.service === 'shop' && open(o) ? el('div', { class: 'row row--wrap' }, smallBtn(shopItems ? 'Edit items' : 'Add items', 'drawer-edit-items', () => editItems(o), 'btn--secondary')) : null;
     return sec(F.typeLabel(o) + ' details', 'drawer-details', rows.filter(Boolean).length ? el('div', { class: 'rate-table' }, rows) : null, shopItems, storeItems, edit);
+  }
+  // What to buy on a Shop & Deliver order, after it was placed (client, 30/11/2026: "how to edit the quantity of the shopping item,
+  // or add items after the order is created"): each item's name, quantity, details and note, items added or taken off.
+  // store.editShopItems keeps the driver's shopping list in step and records the change. An item's sample photo stays with it.
+  async function editItems(o) {
+    o = await fresh(o);
+    const formDialog = (MDM.admin.kit || {}).formDialog;
+    if (!formDialog) return;
+    const blank = () => ({ name: '', details: '', qty: 1, instructions: '' });
+    const rows = ((o.details || {}).items || []).map(it => Object.assign({}, it));
+    if (!rows.length) rows.push(blank());
+    const list = el('div', { class: 'items-edit', 'data-testid': 'items-edit-list' });
+    const box = (value, attrs, key, it) => el('input', Object.assign({ class: 'input', type: 'text', value: value == null ? '' : String(value), on: { input: e => { it[key] = e.target.value; } } }, attrs));
+    function draw() {
+      list.replaceChildren(...rows.map((it, i) => el('div', { class: 'items-edit__row', 'data-testid': 'items-edit-row' },
+        el('span', { class: 'items-edit__num' }, (i + 1) + '.'),
+        box(it.name, { class: 'input items-edit__name', placeholder: 'Item', 'aria-label': 'Item ' + (i + 1), 'data-testid': 'items-edit-name' }, 'name', it),
+        box(it.qty || 1, { class: 'input items-edit__qty', type: 'number', min: '1', max: '999', step: '1', inputmode: 'numeric', 'aria-label': 'Quantity of item ' + (i + 1), 'data-testid': 'items-edit-qty' }, 'qty', it),
+        el('button', { type: 'button', class: 'btn btn--ghost btn--sm items-edit__remove', 'data-testid': 'items-edit-remove', disabled: rows.length < 2, 'aria-label': 'Remove item ' + (i + 1),
+          on: { click: () => { rows.splice(i, 1); draw(); } } }, 'Remove'),
+        box(it.details, { class: 'input items-edit__details', placeholder: 'Details: colour, size, brand', 'aria-label': 'Details of item ' + (i + 1), 'data-testid': 'items-edit-details' }, 'details', it),
+        box(it.instructions, { class: 'input items-edit__note', placeholder: 'Note for the driver', 'aria-label': 'Note for item ' + (i + 1), 'data-testid': 'items-edit-note' }, 'instructions', it))));
+    }
+    draw();
+    const add = el('button', { type: 'button', class: 'btn btn--secondary btn--sm', 'data-testid': 'items-edit-add', on: { click: () => {
+      rows.push(blank()); draw();
+      const names = list.querySelectorAll('[data-testid="items-edit-name"]'); if (names.length) names[names.length - 1].focus();
+    } } }, 'Add an item');
+    const error = el('p', { class: 'field__error', role: 'alert', 'data-testid': 'items-edit-error', hidden: true });
+    let saved = null;
+    const ok = await formDialog({ title: 'Items to buy · ' + o.code, message: 'Changes are recorded with your name. The driver sees the new list.', wide: true, okLabel: 'Save items', testid: 'items-edit',
+      content: [list, el('div', null, add), error],
+      onOk: async () => {
+        const items = rows.filter(it => String(it.name || '').trim());
+        if (!items.length) { error.textContent = 'Keep at least one item to buy'; error.hidden = false; return false; }
+        saved = await MDM.store.editShopItems(o.id, items, { by: by() });
+        return true;
+      } });
+    if (ok && saved) toast('Items to buy saved', 'ok');
   }
   // Postal and courier details the office corrects (client, 01/11/2026): the carrier's own fields, as the request form asks them. A new
   // Pikpost location or post office moves the collection there too (store.modifyOrder keeps the packages and the route in step).
@@ -1857,12 +1897,18 @@
     await MDM.store.rejectPayment(o.id, { reason: v.reason, by: by() });
     toast('Slip rejected, payment requested again', 'warn');
   }
+  // "Paid from" is chosen from the same banks a customer chooses with a slip on the payment page (Settings, Payments), or cash
+  // (client, 30/11/2026: slips sent on Viber or WhatsApp recorded the same way as the ones sent from the payment page).
   async function markPaid(o) {
-    const v = await dialog({ title: 'Mark ' + o.code + ' as paid', message: 'For a transfer that arrived without a slip, or cash at the office or on delivery.', okLabel: 'Mark as paid',
-      fields: [{ name: 'method', label: 'Paid by', type: 'segmented', options: [{ value: 'transfer', label: 'Bank transfer' }, { value: 'cash', label: 'Cash' }], value: 'transfer' },
-        { name: 'note', label: 'Note', type: 'textarea', required: true, rows: 2, placeholder: 'Cash collected by the driver, MVR 45' }] });
+    const p = o.payment || {};
+    const from = ((state.settings || {}).banks || []).map(b => ({ value: b.id, label: b.name })).concat([{ value: 'other', label: 'Other bank' }, { value: 'cash', label: 'Cash' }]);
+    const v = await dialog({ title: 'Mark ' + o.code + ' as paid', message: 'For a slip sent on Viber or WhatsApp, a transfer that arrived without a slip, or cash at the office or on delivery.', okLabel: 'Mark as paid',
+      fields: [{ name: 'paidFrom', label: 'Paid from', type: 'segmented', required: true, requiredMessage: 'Choose where it was paid from', options: from,
+          value: p.bank && from.some(x => x.value === p.bank) ? p.bank : null },
+        { name: 'note', label: 'Note', type: 'textarea', required: true, rows: 2, placeholder: 'Slip on WhatsApp, or cash collected by the driver, MVR 45' }] });
     if (!v) return;
-    await MDM.store.markPaid(o.id, { method: v.method, note: v.note, by: by() });
+    const cash = v.paidFrom === 'cash';
+    await MDM.store.markPaid(o.id, { method: cash ? 'cash' : 'transfer', bank: cash ? '' : v.paidFrom, note: v.note, by: by() });
     toast('Marked as paid', 'ok');
   }
   function refundDialog(o) {
